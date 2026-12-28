@@ -33,7 +33,7 @@ centre of their [interest](/guide/interest) (who is near, who is far).
   sample per frame), so a 144 fps client sends 60 samples a second, not 144. Samples are stamped with
   `workspace:GetServerTimeNow()`.
 - **Draws** everyone else at `now - delay`, where `delay` is picked per player from the gaps it actually
-  sees (the p95 of recent arrival gaps, never below the kind's `buffer`). See
+  sees (the p95 of the last seconds' arrival gaps, never below the kind's `buffer`). See
   [Time and rewind](/guide/time-and-rewind).
 - **Anchors** the root part of every remote character on that client (`Config.ClientAnchor`) and moves
   them all with one `BulkMoveTo` per frame. Animations still play: the `Animator` is Roblox's as usual,

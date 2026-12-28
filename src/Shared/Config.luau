@@ -36,7 +36,10 @@ local Config = {
 	-- Client
 	ClientRing = 64, -- samples kept per entity on the client
 	MaxBuffer = 0.5, -- max interpolation delay (seconds)
-	BufferMargin = 0.002, -- added to p95 of measured need
+	BufferMargin = 0.002, -- added to the measured need
+	NeedWindow = 6.0, -- seconds of measured needs that count (at least the newest 16 always do)
+	NeedQuantile = 0.95, -- share of packets that must arrive in time; the rest is bridged by kind.extrapolate
+	StallGap = 0.1, -- a frame of our own longer than this says nothing about the network: its packets add no need
 	NeedGapMax = 0.25, -- sample gaps above this are idle/keep-alive gaps: not counted as need
 	SnapGap = 1.0, -- sample gaps above this are treated as teleports (no sweep across)
 	DelaySnap = 0.1, -- delay changes larger than this snap; smaller ones ease

@@ -698,6 +698,7 @@ local function onPreRender(dt: number)
 	if lh then
 		LH.render:begin()
 	end
+	Receive.frame(t, step)
 	Render.step(t, step)
 	AnimPlay.step(t, step)
 	StateApply.step(t)

@@ -21,10 +21,15 @@ Each client draws an entity at `now - delay`. The delay is chosen per **source**
 client-owned entities (each player has their own connection), and per kind for server-owned ones.
 
 On every packet, the client measures how far behind "now" it would have had to draw for a sample to
-still be ahead of it. The target delay is the p95 of the last 128 of those, plus `Config.BufferMargin`
-(2 ms), clamped between the kind's `buffer` and `Config.MaxBuffer` (0.5 s). The drawn delay eases toward
+still be ahead of it. The target delay is the p95 (`Config.NeedQuantile`) of those from the last 6 seconds
+(`Config.NeedWindow`, 128 at most, never fewer than the newest 16), plus `Config.BufferMargin` (2 ms), clamped between the kind's `buffer` and `Config.MaxBuffer` (0.5 s). The drawn delay eases toward
 the target (it snaps only for changes over `Config.DelaySnap`, 0.1 s), so a steady connection gets a
-small, steady delay and a jittery one gets just enough.
+small, steady delay and a jittery one gets just enough. An entity that stands still is measured by its
+keep-alives, so an old lag spike does not hold it back, and packets that piled up while the client itself hung
+are not counted.
+
+For a fighting game, `Tide.start({ NeedQuantile = 0.8 })` on the client draws others nearer to now and leaves the
+latest fifth of the packets to extrapolation.
 
 Between samples, Tide draws a cubic (Hermite) curve. Past the newest sample it extrapolates with the
 last velocity for up to the kind's `extrapolate` (0.1 s), then holds. When late samples change the
