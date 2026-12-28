@@ -4,8 +4,10 @@
 -- Smart buffer: one per source (each client-owned entity; each server-owned kind).
 -- On every packet that extends a source's stream with motion we record a need:
 -- how far behind "now" the render clock must run for the sample to still be
--- ahead of it (see Receive for how it is measured). The target delay is the p95 of the last 128 needs + a margin,
--- clamped to [kind.buffer, Config.MaxBuffer]. The applied delay eases toward
+-- ahead of it (see Receive for how it is measured). The target delay is a high quantile (Config.NeedQuantile) of the
+-- last 128 needs + a margin, counting only those of the last Config.NeedWindow seconds (but always the newest
+-- NEED_KEEP): an entity that barely moves adds few needs, and one old lag spike must not hold it back for minutes.
+-- The target is clamped to [kind.buffer, Config.MaxBuffer]. The applied delay eases toward
 -- the target (render clock runs 0.75x..1.1x) and only snaps for large changes.
 
 local Shared = script.Parent.Parent.Shared
@@ -13,6 +15,7 @@ local Config = require(Shared.Config)
 
 export type Source = {
 	needs: { number },
+	times: { number }, -- when each need was measured
 	count: number, -- valid entries (<= SIZE)
 	head: number, -- next write position (1-based)
 	minBuffer: number,
@@ -26,12 +29,13 @@ export type Source = {
 local Buffer = {}
 
 local SIZE = 128
-local TOPK_MAX = 8
-local top = table.create(TOPK_MAX, 0) -- scratch for top-k selection
+local NEED_KEEP = 16
+local top = table.create(SIZE, 0) -- scratch for top-k selection
 
 function Buffer.new(minBuffer: number, shared: boolean?): Source
 	return {
 		needs = table.create(SIZE, 0),
+		times = table.create(SIZE, 0),
 		count = 0,
 		head = 1,
 		minBuffer = minBuffer,
@@ -43,12 +47,13 @@ function Buffer.new(minBuffer: number, shared: boolean?): Source
 	}
 end
 
-function Buffer.addNeed(src: Source, need: number)
+function Buffer.addNeed(src: Source, need: number, at: number?)
 	if need ~= need then
 		return
 	end
 	local head = src.head
 	src.needs[head] = need
+	src.times[head] = at or 0
 	head += 1
 	if head > SIZE then
 		head = 1
@@ -60,17 +65,22 @@ function Buffer.addNeed(src: Source, need: number)
 	src.dirty = true
 end
 
--- k-th largest need (k = ceil(5% of count)): the p95.
-local function p95(src: Source): number
+-- k-th largest of the needs that still count, k = ceil((1 - quantile) * count): the p95 by default.
+local function pick(src: Source): number
+	local newest = (src.head - 2) % SIZE
+	local times, needs = src.times, src.needs
+	local since = times[newest + 1] - Config.NeedWindow
 	local count = src.count
-	local k = math.ceil(count * 0.05)
-	if k < 1 then
-		k = 1
+	for i = NEED_KEEP, count - 1 do
+		if times[(newest - i) % SIZE + 1] < since then
+			count = i
+			break
+		end
 	end
-	local needs = src.needs
+	local k = math.max(1, math.ceil(count * (1 - Config.NeedQuantile) - 1e-9))
 	local filled = 0
-	for i = 1, count do
-		local v = needs[i]
+	for i = 0, count - 1 do
+		local v = needs[(newest - i) % SIZE + 1]
 		if filled < k then
 			-- insert keeping top[] descending
 			filled += 1
@@ -91,14 +101,14 @@ local function p95(src: Source): number
 	end
 	return top[k]
 end
-Buffer.p95 = p95
+Buffer.pick = pick
 
 local function computeTarget(src: Source): number
 	local target
 	if src.count == 0 then
 		target = src.minBuffer + 0.05
 	else
-		target = p95(src) + Config.BufferMargin
+		target = pick(src) + Config.BufferMargin
 	end
 	if target < src.minBuffer then
 		target = src.minBuffer

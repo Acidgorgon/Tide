@@ -103,7 +103,7 @@ return function(T)
 			Buffer.addNeed(src, i / 1000) -- 1..128 ms
 		end
 		-- k = ceil(0.05 * 128) = 7th largest = 122 ms
-		T.near(Buffer.p95(src), 0.122, 1e-9)
+		T.near(Buffer.pick(src), 0.122, 1e-9)
 		Buffer.update(src, 1 / 60)
 		T.near(src.delay, 0.122 + Config.BufferMargin, 1e-9, "first update takes the target")
 		-- small rise eases (<= 0.25 s per s), big rise snaps
@@ -138,7 +138,32 @@ return function(T)
 		for i = 1, 128 do
 			Buffer.addNeed(s2, if i % 50 == 0 then 1.0 else 0.05)
 		end
-		T.near(Buffer.p95(s2), 0.05, 1e-9)
+		T.near(Buffer.pick(s2), 0.05, 1e-9)
+	end)
+
+	T.test("smart buffer: an old lag spike is forgotten, even by an entity that barely moves", function()
+		local Config = T.module(world, "Shared", "Config")
+		local src = Buffer.new(0.02)
+		for i = 1, 15 do
+			Buffer.addNeed(src, 0.9, 10 + i / 1000) -- the spike
+		end
+		Buffer.update(src, 1 / 60)
+		T.near(src.delay, Config.MaxBuffer, 1e-9)
+		for i = 1, 20 do
+			Buffer.addNeed(src, 0.2, 17 + i / 2) -- two needs a second
+		end
+		Buffer.update(src, 1 / 60)
+		T.near(src.delay, 0.2 + Config.BufferMargin, 1e-9)
+		-- a rare mover keeps its newest needs, however old
+		T.near(Buffer.pick(src), 0.2, 1e-9)
+		-- a lower quantile leaves more to extrapolation
+		for i = 1, 20 do
+			Buffer.addNeed(src, if i % 10 == 0 then 0.4 else 0.2, 100 + i / 60)
+		end
+		T.near(Buffer.pick(src), 0.4, 1e-9)
+		Config.NeedQuantile = 0.8
+		T.near(Buffer.pick(src), 0.2, 1e-9)
+		Config.NeedQuantile = 0.95
 	end)
 
 	T.test("server history: Tide.at interpolates what was relayed; latest; handle; rotation", function()

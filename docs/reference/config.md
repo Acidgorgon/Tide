@@ -61,7 +61,10 @@ See [Players: the lock](/guide/players#the-lock).
 |---|---|---|
 | `ClientRing` | `64` | Samples kept per entity on the client. |
 | `MaxBuffer` | `0.5` | Largest interpolation delay, seconds. |
-| `BufferMargin` | `0.002` | Added to the p95 of measured need. |
+| `BufferMargin` | `0.002` | Added to the measured need. |
+| `NeedWindow` | `6.0` | Seconds of measured needs that count. The newest 16 always do. |
+| `NeedQuantile` | `0.95` | Share of packets that must arrive in time. Lower draws others nearer to now and extrapolates more. |
+| `StallGap` | `0.1` | Packets handled in a frame of the client's own longer than this (or 3 usual frames) add no need. |
 | `NeedGapMax` | `0.25` | Sample gaps longer than this are idle or keep-alive gaps: not counted as need, and not used for extrapolation velocity. |
 | `SnapGap` | `1.0` | Sample gaps longer than this are treated as teleports (no sweep across). |
 | `DelaySnap` | `0.1` | Delay changes larger than this snap; smaller ones ease. |

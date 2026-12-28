@@ -99,7 +99,7 @@ hello (origin, kinds table). Instances travel as extra RemoteEvent arguments, ne
   capped) so a 144 fps client sends a steady rate.
 - Receive: decode into per-entity ring buffers of numbers (no tables, no CFrames on receive).
 - Smart buffer per source owner (per entity for client-owned, per kind for server-owned): on each packet
-  record need = arrivalServerTime - newestSampleTime_before; delay = p95 of the last 128 needs + 2 ms,
+  record need = arrivalServerTime - newestSampleTime_before; delay = p95 of the last 6 s of needs (16 to 128) + 2 ms,
   clamped to [kind.buffer, Config.MaxBuffer]; render clock eases toward it (no snaps under 100 ms).
 - Render each frame (PreRender): for each visible entity, sample at `now - delay`: Hermite between the
   two bracketing samples with finite-difference tangents; past the newest sample extrapolate with the

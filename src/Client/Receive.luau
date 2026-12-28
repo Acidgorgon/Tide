@@ -4,8 +4,10 @@
 -- Relay packets -> per-entity rings (numbers only; no tables or CFrames here).
 --
 -- Buffer need is measured once per packet per entity, at its first MOVING record
--- (pose differs from the sample before it). Stop samples, keep-alives and rest
--- markers are not motion: an idle entity adds no need and is never a "stall".
+-- (pose differs from the sample before it). The gap before a stop sample, keep-alive
+-- or rest marker is silence, not a stall, so those measure the trip alone:
+--   need = (arrival - t) + 1/rate
+-- That keeps the delay right for an entity that stands still, and lets an old spike go.
 --   own source (client-owned entity):  need = arrival - t(previous sample)
 --   kind-shared source (server-owned): need = (arrival - t) + 1/rate + max(0, gap - expected)
 -- where `expected` is the entity's own recent sample gap. A mid/far entity the
@@ -47,6 +49,15 @@ local counters = State.counters
 local oxs, oys, ozs = State.ox, State.oy, State.oz
 
 local packetId = 0
+local frameAt = math.huge -- start of our newest frame
+local frameGap = 0 -- since the frame before it
+local frameTime = 1 / 60 -- smoothed
+
+-- Called at the start of each frame.
+function Receive.frame(now: number, dt: number)
+	frameAt, frameGap = now, dt
+	frameTime += (math.min(dt, 1) - frameTime) * 0.05
+end
 
 function Receive.packet(payload: any, arrival: number)
 	if typeof(payload) ~= "buffer" then
@@ -63,7 +74,9 @@ function Receive.packet(payload: any, arrival: number)
 	packetId += 1
 	local pkt = packetId
 	local wide = readu8(b, 1) % 2 == 1
-	local frameTime = readf64(b, 2)
+	local base = readf64(b, 2)
+	-- What piled up while this client itself hung is late because of us, not the network.
+	local stalled = math.max(arrival - frameAt, frameGap) > math.max(Config.StallGap, 3 * frameTime)
 	local needGapMax = Config.NeedGapMax
 	local snapGap = Config.SnapGap
 	local pos = HEADER
@@ -109,7 +122,7 @@ function Receive.packet(payload: any, arrival: number)
 		if mine[slot] then
 			continue
 		end
-		local t = frameTime - ticks * TICK
+		local t = base - ticks * TICK
 		local r = rings[slot]
 		local newest = -math.huge
 		if r.n > 0 then
@@ -129,7 +142,7 @@ function Receive.packet(payload: any, arrival: number)
 			if not moving and r.full then
 				moving = qx ~= r.qx[q] or qy ~= r.qy[q] or qz ~= r.qz[q] or qw ~= r.qw[q]
 			end
-			if moving and gap < needGapMax then
+			if moving and gap < needGapMax and not stalled then
 				local src = srcs[slot]
 				if src.shared then
 					local interval = 1 / kinds[slot].rate
@@ -143,7 +156,7 @@ function Receive.packet(payload: any, arrival: number)
 						if gap > e then
 							need += gap - e
 						end
-						addNeed(src, need)
+						addNeed(src, need, arrival)
 					end
 					-- expected gap: rises fast (tier change to mid/far), falls slower
 					if gap > e then
@@ -153,8 +166,11 @@ function Receive.packet(payload: any, arrival: number)
 					end
 				elseif pkts[slot] ~= pkt then
 					pkts[slot] = pkt
-					addNeed(src, arrival - tq)
+					addNeed(src, arrival - tq, arrival)
 				end
+			elseif not stalled and pkts[slot] ~= pkt then
+				pkts[slot] = pkt
+				addNeed(srcs[slot], arrival - t + 1 / kinds[slot].rate, arrival)
 			end
 		end
 		if li > 0 then

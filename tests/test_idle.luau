@@ -74,7 +74,7 @@ return function(T)
 		return world, Tide, chars, cts, root
 	end
 
-	T.test("idle client uploads: stop sample, keep-alives only, no drift, no need, sampleInfo.idle", function()
+	T.test("idle client uploads: stop sample, keep-alives only, no drift, no stall, sampleInfo.idle", function()
 		local world, Tide, chars, cts, root = owned()
 		local x = 10
 		for _ = 1, 60 do
@@ -110,11 +110,57 @@ return function(T)
 		local bytes = Tide.stats().inBytes - in0
 		T.check(bytes < 400, "idle inbound bytes in 3.25 s: " .. bytes)
 		T.check(worst < 0.03, "no extrapolation drift while idle: " .. worst)
-		T.eq(src.head + src.count * 1000, needs0, "keep-alives add no need")
+		T.check(src.head + src.count * 1000 ~= needs0, "keep-alives keep measuring the trip")
 		T.near(cts[2].delay(view), delay0, 0.002, "delay unchanged by idle gaps")
 		T.check(info.age > 0.0, "age")
 		-- server: the newest samples repeat the pose (velocity 0)
 		T.eq(Tide.velocity(chars[1]), Vector3.new(0, 0, 0))
+	end)
+
+	T.test("an entity that stands still lets go of an old lag spike", function()
+		local world, _, chars, cts, root = owned()
+		local x = 10
+		for _ = 1, 30 do
+			x += 16 * DT
+			root.CFrame = CFrame.new(x, 3, 0)
+			world:frame(DT)
+		end
+		local view = world:replica(2, chars[1])
+		local Cs = T.clientModule(world, 2, "Client", "State")
+		local Buffer = T.clientModule(world, 2, "Client", "Buffer")
+		local src = Cs.src[Cs.bySlotModel[view]]
+		local delay0 = cts[2].delay(view)
+		for _ = 1, 20 do
+			Buffer.addNeed(src, 0.45, world.now)
+		end
+		world:frame(DT)
+		T.check(cts[2].delay(view) > 0.4, "the spike counts")
+		for _ = 1, 600 do
+			world:frame(DT)
+		end
+		T.near(cts[2].delay(view), delay0, 0.02, "10 s of standing still later it is gone")
+	end)
+
+	T.test("packets that piled up while the observer itself hung add no need", function()
+		local world, _, chars, cts, root = owned()
+		local x = 10
+		local function run(frames: number, dt: number)
+			for _ = 1, frames do
+				x += 16 * dt
+				root.CFrame = CFrame.new(x, 3, 0)
+				world:frame(dt)
+			end
+		end
+		run(120, DT)
+		local view = world:replica(2, chars[1])
+		local Cs = T.clientModule(world, 2, "Client", "State")
+		local src = Cs.src[Cs.bySlotModel[view]]
+		local delay0, head0 = cts[2].delay(view), src.head
+		run(1, 0.24)
+		T.eq(src.head, head0, "the hang adds no need")
+		run(30, DT)
+		T.check(src.head ~= head0, "measuring goes on")
+		T.near(cts[2].delay(view), delay0, 0.02)
 	end)
 
 	T.test("idle client resumes: rest marker first, observer follows the motion without smear", function()
